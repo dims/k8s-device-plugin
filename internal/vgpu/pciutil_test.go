@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/NVIDIA/go-nvlib/pkg/nvpci"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,4 +40,19 @@ func TestGetVendorSpecificCapability(t *testing.T) {
 			require.Equal(t, 27, len(capability), "Vendor capability length for vgpu device")
 		}
 	}
+}
+
+// TestDevicesUsesConfiguredRoot proves enumeration honors a redirected PCI
+// devices root (a synthetic tree, not /sys) without any command-line flag.
+func TestDevicesUsesConfiguredRoot(t *testing.T) {
+	mock, err := nvpci.NewMockNvpci()
+	require.NoError(t, err)
+	defer mock.Cleanup()
+	require.NoError(t, mock.AddMockA100("0000:3b:00.0", 0, nil))
+
+	lib := &NvidiaPCILib{pci: mock}
+	devices, err := lib.Devices()
+	require.NoError(t, err)
+	require.Len(t, devices, 1)
+	require.Equal(t, "0x10de", fmt.Sprintf("0x%x", GetWord(devices[0].Config, 0)), "Nvidia PCI Vendor ID")
 }

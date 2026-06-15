@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -148,6 +149,16 @@ func (d nvmlMigDevice) GetPaths() ([]string, error) {
 
 // GetNumaNode returns the NUMA node associated with the GPU device
 func (d nvmlDevice) GetNumaNode() (bool, int, error) {
+	// Prefer the NUMA node reported by NVML. This works with mocked NVML
+	// libraries (used by test and e2e frameworks) and avoids reading sysfs.
+	// Fall back to sysfs when the running driver does not support the query.
+	if node, ret := d.GetNumaNodeId(); ret == nvml.SUCCESS {
+		if node < 0 {
+			return false, 0, nil
+		}
+		return true, node, nil
+	}
+
 	info, ret := d.GetPciInfo()
 	if ret != nvml.SUCCESS {
 		return false, 0, fmt.Errorf("error getting PCI Bus Info of device: %v", ret)
@@ -156,7 +167,14 @@ func (d nvmlDevice) GetNumaNode() (bool, int, error) {
 	// Discard leading zeros.
 	busID := strings.ToLower(strings.TrimPrefix(int8Slice(info.BusId[:]).String(), "0000"))
 
-	b, err := os.ReadFile(fmt.Sprintf("/sys/bus/pci/devices/%s/numa_node", busID))
+	// Allow the sysfs root to be redirected to a synthetic PCI tree (e.g. in
+	// test/e2e environments) via the SYSFS_ROOT env var, without a CLI flag.
+	sysfsRoot := os.Getenv("SYSFS_ROOT")
+	if sysfsRoot == "" {
+		sysfsRoot = "/sys"
+	}
+
+	b, err := os.ReadFile(filepath.Join(sysfsRoot, "bus", "pci", "devices", busID, "numa_node"))
 	if err != nil {
 		return false, 0, nil
 	}

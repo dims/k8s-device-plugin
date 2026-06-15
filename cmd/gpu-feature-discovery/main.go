@@ -15,6 +15,7 @@ import (
 
 	"github.com/NVIDIA/go-nvlib/pkg/nvlib/device"
 	nvinfo "github.com/NVIDIA/go-nvlib/pkg/nvlib/info"
+	"github.com/NVIDIA/go-nvlib/pkg/nvpci"
 	"github.com/NVIDIA/go-nvml/pkg/nvml"
 
 	spec "github.com/NVIDIA/k8s-device-plugin/api/config/v1"
@@ -191,7 +192,13 @@ func start(c *cli.Context, cfg *Config) error {
 			return fmt.Errorf("failed to create resource manager: %w", err)
 
 		}
-		vgpul := vgpu.NewVGPULib(vgpu.NewNvidiaPCILib())
+		// Allow the PCI sysfs root to be redirected to a synthetic tree (e.g.
+		// in test/e2e environments) via the SYSFS_ROOT env var, without a CLI flag.
+		var pciOpts []nvpci.Option
+		if sysfsRoot := os.Getenv("SYSFS_ROOT"); sysfsRoot != "" {
+			pciOpts = append(pciOpts, nvpci.WithPCIDevicesRoot(filepath.Join(sysfsRoot, "bus", "pci", "devices")))
+		}
+		vgpul := vgpu.NewVGPULib(vgpu.NewNvidiaPCILib(pciOpts...))
 
 		var clientSets flags.ClientSets
 		if config.Flags.UseNodeFeatureAPI != nil && *config.Flags.UseNodeFeatureAPI {
